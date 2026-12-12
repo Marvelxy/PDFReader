@@ -71,7 +71,7 @@ Sources/PDFReader/
 Sources/PDFReaderKit/
   Models/
     PDFReaderState.swift  # document state, search, outline, annotations, themes
-    AppTheme.swift        # System/Light/Dark/Monokai/Dark Pro
+    AppTheme.swift        # Light/dark themes based on VS Code themes
     HighlightColor.swift  # markup palette + annotation tools
     BookmarkStore.swift
     RecentFilesStore.swift

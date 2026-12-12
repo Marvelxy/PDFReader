@@ -410,7 +410,8 @@ private struct ThumbnailCell: View {
             pageIndex: pageIndex,
             fileURL: state.fileURL,
             size: imageSize,
-            revision: state.thumbnailRevision
+            revision: state.thumbnailRevision,
+            invert: state.usesDarkPages
         )
     }
 }
@@ -426,14 +427,17 @@ private enum ThumbnailImageCache {
         pageIndex: Int,
         fileURL: URL?,
         size: NSSize,
-        revision: Int
+        revision: Int,
+        invert: Bool
     ) -> NSImage? {
-        let key = "\(fileURL?.path ?? "untitled")#\(pageIndex)#\(Int(size.width))x\(Int(size.height))#\(revision)" as NSString
+        let key = "\(fileURL?.path ?? "untitled")#\(pageIndex)#\(Int(size.width))x\(Int(size.height))#\(revision)#\(invert)" as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
         guard let page = document.page(at: pageIndex) else { return nil }
-        let image = page.thumbnail(of: size, for: .mediaBox)
+        let rendered = page.thumbnail(of: size, for: .mediaBox)
+        // Dark themes: darken the paper but keep annotation colors.
+        let image = invert ? ThumbnailTint.darkPage(rendered) : rendered
         cache.setObject(image, forKey: key)
         return image
     }

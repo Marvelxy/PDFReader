@@ -27,6 +27,34 @@ func colorsClose(_ lhs: NSColor, _ rhs: NSColor) -> Bool {
 }
 
 @MainActor
+func pixelColor(_ image: NSImage, x: Int, y: Int) -> NSColor? {
+    let width = Int(image.size.width.rounded())
+    let height = Int(image.size.height.rounded())
+    guard width > 0, height > 0,
+          let rep = NSBitmapImageRep(
+              bitmapDataPlanes: nil,
+              pixelsWide: width,
+              pixelsHigh: height,
+              bitsPerSample: 8,
+              samplesPerPixel: 4,
+              hasAlpha: true,
+              isPlanar: false,
+              colorSpaceName: .deviceRGB,
+              bytesPerRow: width * 4,
+              bitsPerPixel: 32
+          ),
+          let context = NSGraphicsContext(bitmapImageRep: rep)
+    else { return nil }
+    rep.size = image.size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    image.draw(in: NSRect(origin: .zero, size: image.size))
+    context.flushGraphics()
+    NSGraphicsContext.restoreGraphicsState()
+    return rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+}
+
+@MainActor
 func makeSamplePDF(pages: Int) throws -> URL {
     // Draw real text into a CG PDF context so PDFKit's findString works.
     // (Free-text annotation contents are not indexed by findString.)
@@ -169,6 +197,43 @@ func run() async -> Int {
         "reading layouts map to distinct PDFKit display modes",
         failures: &failures
     )
+    // VS Code inspired themes: light ones keep white pages, dark ones
+    // invert pages (and with them the sidebar thumbnails).
+    do {
+        let light = AppTheme.allCases.filter { $0.preferredColorScheme == .light }
+        let dark = AppTheme.allCases.filter { $0.preferredColorScheme == .dark }
+        check(!light.isEmpty && light.allSatisfy { !$0.invertsPages }, "light themes keep pages white", failures: &failures)
+        check(!dark.isEmpty && dark.allSatisfy { $0.invertsPages }, "dark themes invert pages and thumbnails", failures: &failures)
+        check(Set(AppTheme.allCases.map { $0.displayName }).count == AppTheme.allCases.count, "theme names are unique", failures: &failures)
+    }
+    // Dark-theme thumbnails: paper goes dark, annotation colors stay.
+    do {
+        let source = NSImage(size: NSSize(width: 2, height: 1))
+        source.lockFocus()
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        NSColor(srgbRed: 1.0, green: 1.0, blue: 0.0, alpha: 1.0).setFill()
+        NSRect(x: 1, y: 0, width: 1, height: 1).fill()
+        source.unlockFocus()
+
+        let dark = ThumbnailTint.darkPage(source)
+        let paper = pixelColor(dark, x: 0, y: 0)
+        let highlight = pixelColor(dark, x: 1, y: 0)
+        check(
+            (paper?.redComponent ?? 1) < 0.1
+                && (paper?.greenComponent ?? 1) < 0.1
+                && (paper?.blueComponent ?? 1) < 0.1,
+            "dark thumbnail turns paper dark",
+            failures: &failures
+        )
+        check(
+            (highlight?.redComponent ?? 0) > 0.9
+                && (highlight?.greenComponent ?? 0) > 0.9
+                && (highlight?.blueComponent ?? 1) < 0.1,
+            "dark thumbnail keeps highlight colors",
+            failures: &failures
+        )
+    }
     // Reading progress: first page is 0%, last page is 100%.
     do {
         let progress = PDFReaderState()
