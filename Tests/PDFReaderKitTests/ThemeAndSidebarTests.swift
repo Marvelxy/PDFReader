@@ -13,6 +13,11 @@ final class ThemeAndSidebarTests: XCTestCase {
         XCTAssertTrue(names.contains("Monokai Light"))
         XCTAssertTrue(names.contains("Monokai Dark"))
         XCTAssertTrue(names.contains("Dark Pro"))
+        XCTAssertTrue(names.contains("GitHub Light"))
+        XCTAssertTrue(names.contains("Solarized Light"))
+        XCTAssertTrue(names.contains("One Dark Pro"))
+        XCTAssertTrue(names.contains("Dracula"))
+        XCTAssertTrue(names.contains("Tokyo Night"))
     }
 
     @MainActor
@@ -25,6 +30,17 @@ final class ThemeAndSidebarTests: XCTestCase {
         XCTAssertEqual(AppTheme.light.preferredColorScheme, .light)
         XCTAssertEqual(AppTheme.dark.preferredColorScheme, .dark)
         XCTAssertNil(AppTheme.system.preferredColorScheme)
+
+        // VS Code inspired themes: light ones keep white pages, dark ones
+        // invert pages (and with them the sidebar thumbnails).
+        for theme in [AppTheme.githubLight, .solarizedLight] {
+            XCTAssertEqual(theme.preferredColorScheme, .light)
+            XCTAssertFalse(theme.invertsPages)
+        }
+        for theme in [AppTheme.oneDarkPro, .dracula, .tokyoNight] {
+            XCTAssertEqual(theme.preferredColorScheme, .dark)
+            XCTAssertTrue(theme.invertsPages)
+        }
     }
 
     @MainActor
@@ -77,6 +93,59 @@ final class ThemeAndSidebarTests: XCTestCase {
         XCTAssertEqual(state.readingPercentage, 44)
         state.currentPageIndex = 9
         XCTAssertEqual(state.readingPercentage, 100)
+    }
+
+    @MainActor
+    func testDarkThumbnailKeepsAnnotationColors() {
+        // Left half white paper, right half a yellow highlight.
+        let source = NSImage(size: NSSize(width: 2, height: 1))
+        source.lockFocus()
+        NSColor.white.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        NSColor(srgbRed: 1.0, green: 1.0, blue: 0.0, alpha: 1.0).setFill()
+        NSRect(x: 1, y: 0, width: 1, height: 1).fill()
+        source.unlockFocus()
+
+        let dark = PageDarkening.darkPage(source)
+        let paper = Self.pixel(dark, x: 0, y: 0)
+        let highlight = Self.pixel(dark, x: 1, y: 0)
+
+        XCTAssertLessThan(paper?.redComponent ?? 1, 0.1)
+        XCTAssertLessThan(paper?.greenComponent ?? 1, 0.1)
+        XCTAssertLessThan(paper?.blueComponent ?? 1, 0.1)
+
+        XCTAssertGreaterThan(highlight?.redComponent ?? 0, 0.9)
+        XCTAssertGreaterThan(highlight?.greenComponent ?? 0, 0.9)
+        XCTAssertLessThan(highlight?.blueComponent ?? 1, 0.1)
+    }
+
+    /// Reads one pixel of `image` after drawing it at 1 point = 1 pixel.
+    @MainActor
+    private static func pixel(_ image: NSImage, x: Int, y: Int) -> NSColor? {
+        let width = Int(image.size.width.rounded())
+        let height = Int(image.size.height.rounded())
+        guard width > 0, height > 0,
+              let rep = NSBitmapImageRep(
+                  bitmapDataPlanes: nil,
+                  pixelsWide: width,
+                  pixelsHigh: height,
+                  bitsPerSample: 8,
+                  samplesPerPixel: 4,
+                  hasAlpha: true,
+                  isPlanar: false,
+                  colorSpaceName: .deviceRGB,
+                  bytesPerRow: width * 4,
+                  bitsPerPixel: 32
+              ),
+              let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return nil }
+        rep.size = image.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        image.draw(in: NSRect(origin: .zero, size: image.size))
+        context.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
     }
 
     @MainActor

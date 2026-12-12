@@ -52,8 +52,11 @@ Native macOS PDF reader built with SwiftUI + PDFKit as a Swift Package
   in each file" (on by default) to control last-position restore.
 - **Updates** — Help → Check for Updates… compares the build's version
   against the latest GitHub release and offers the DMG download.
-- **Themes** — system / light / dark / sepia-style page themes from the
-  toolbar; preference is persisted.
+- **Themes** — light and dark themes from the toolbar, based on popular
+  VS Code themes: Light, Dark, Monokai Light/Dark, Dark Pro, GitHub Light,
+  Solarized Light, One Dark Pro, Dracula and Tokyo Night. Dark themes
+  darken the pages and the sidebar thumbnails; highlights keep their
+  colour. The preference is persisted.
 
 ## Requirements
 

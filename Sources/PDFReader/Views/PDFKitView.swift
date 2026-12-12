@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import PDFKit
 import PDFReaderKit
 import SwiftUI
@@ -18,12 +19,12 @@ public struct PDFKitView: NSViewRepresentable {
         pdfView.delegate = context.coordinator
         pdfView.autoScales = state.autoScales
         pdfView.displayMode = state.layout.pdfDisplayMode
+        // contentFilters (dark pages) only work on a layer-backed view.
+        pdfView.wantsLayer = true
         pdfView.displaysPageBreaks = true
         pdfView.displayBox = .mediaBox
-        // Keep the pre-invert color light: ContentView applies
-        // `.colorInvert()` in dark themes, turning this + white pages dark.
-        // Must be a fixed light color (semantic colors resolve dark under
-        // `.preferredColorScheme(.dark)` and would invert back to light).
+        // Keep the background light: the darkening filter turns it dark in
+        // dark themes.
         pdfView.backgroundColor = state.usesDarkPages ? .white : .windowBackgroundColor
         pdfView.document = state.document
         // A recreated view (e.g. after visiting the Library) starts at page
@@ -56,6 +57,7 @@ public struct PDFKitView: NSViewRepresentable {
             object: pdfView
         )
         context.coordinator.installClickHandling(for: pdfView)
+        context.coordinator.updateDarkening(in: pdfView, enabled: state.usesDarkPages)
         return pdfView
     }
 
@@ -69,8 +71,8 @@ public struct PDFKitView: NSViewRepresentable {
             pdfView.document = state.document
         }
         state.applyLayoutToView(pdfView)
-        // See makeNSView: white pre-invert -> black post-invert in dark themes.
-        pdfView.backgroundColor = state.usesDarkPages ? .white : .windowBackgroundColor
+        // Dark themes: darken paper only, so annotation colors stay.
+        context.coordinator.updateDarkening(in: pdfView, enabled: state.usesDarkPages)
 
         // Navigate only when state explicitly requests it (open, tab
         // switch, restore, toolbar page nav). Never derive navigation from
@@ -195,6 +197,21 @@ public struct PDFKitView: NSViewRepresentable {
             }
         }
 
+        /// Attaches the paper-darkening filter to the live view in dark
+        /// themes, so pages turn dark while highlight colors stay.
+        func updateDarkening(in view: PDFView, enabled: Bool) {
+            if enabled {
+                if darkeningFilter == nil {
+                    darkeningFilter = PageDarkening.filter()
+                }
+                if view.contentFilters.isEmpty, let filter = darkeningFilter {
+                    view.contentFilters = [filter]
+                }
+            } else if !view.contentFilters.isEmpty {
+                view.contentFilters = []
+            }
+        }
+
         func ensureClickOverlay(in view: PDFView) {
             guard let clickOverlay else {
                 installClickHandling(for: view)
@@ -230,6 +247,7 @@ public struct PDFKitView: NSViewRepresentable {
 
         private var clickMonitor: Any?
         private var clickOverlay: AnnotationClickOverlay?
+        private var darkeningFilter: CIFilter?
     }
 }
 
@@ -410,7 +428,8 @@ private struct ThumbnailCell: View {
             pageIndex: pageIndex,
             fileURL: state.fileURL,
             size: imageSize,
-            revision: state.thumbnailRevision
+            revision: state.thumbnailRevision,
+            invert: state.usesDarkPages
         )
     }
 }
@@ -426,14 +445,17 @@ private enum ThumbnailImageCache {
         pageIndex: Int,
         fileURL: URL?,
         size: NSSize,
-        revision: Int
+        revision: Int,
+        invert: Bool
     ) -> NSImage? {
-        let key = "\(fileURL?.path ?? "untitled")#\(pageIndex)#\(Int(size.width))x\(Int(size.height))#\(revision)" as NSString
+        let key = "\(fileURL?.path ?? "untitled")#\(pageIndex)#\(Int(size.width))x\(Int(size.height))#\(revision)#\(invert)" as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
         guard let page = document.page(at: pageIndex) else { return nil }
-        let image = page.thumbnail(of: size, for: .mediaBox)
+        let rendered = page.thumbnail(of: size, for: .mediaBox)
+        // Dark themes: darken the paper but keep annotation colors.
+        let image = invert ? PageDarkening.darkPage(rendered) : rendered
         cache.setObject(image, forKey: key)
         return image
     }

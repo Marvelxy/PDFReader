@@ -47,7 +47,6 @@ public struct ContentView: View {
                 } else {
                     GeometryReader { geo in
                         PDFKitView(state: state)
-                            .colorInvertIfActive(state.usesDarkPages)
                             .background(state.usesDarkPages ? Color.black : state.appTheme.windowBackground)
                             .popover(
                                 item: Binding(
@@ -839,22 +838,7 @@ struct ResizeHandleOverlay: NSViewRepresentable {
     }
 }
 
-// MARK: - Night mode helper
 
-extension View {
-    /// Inverts the view only when `active` is true.
-    /// Used for night mode: PDFKit has no dark page rendering, so we
-    /// invert the rendered pages (white paper -> black). Applied *before*
-    /// any `.background`, so the surrounding background stays dark.
-    @ViewBuilder
-    func colorInvertIfActive(_ active: Bool) -> some View {
-        if active {
-            self.colorInvert()
-        } else {
-            self
-        }
-    }
-}
 
 
 // MARK: - Tab Bar
