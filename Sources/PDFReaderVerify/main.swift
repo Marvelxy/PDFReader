@@ -216,7 +216,7 @@ func run() async -> Int {
         NSRect(x: 1, y: 0, width: 1, height: 1).fill()
         source.unlockFocus()
 
-        let dark = ThumbnailTint.darkPage(source)
+        let dark = PageDarkening.darkPage(source)
         let paper = pixelColor(dark, x: 0, y: 0)
         let highlight = pixelColor(dark, x: 1, y: 0)
         check(
