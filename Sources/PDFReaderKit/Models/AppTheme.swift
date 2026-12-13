@@ -5,13 +5,14 @@ import SwiftUI
 ///
 /// Keeps the old Light / Dark behaviors and adds curated themes modeled on
 /// popular VS Code themes (https://vscodethemes.com/): GitHub Light,
-/// Solarized Light, One Dark Pro, Dracula and Tokyo Night.
+/// Solarized Light, Monokai Pro, One Dark Pro, Dracula and Tokyo Night.
 public enum AppTheme: String, CaseIterable, Identifiable, Codable {
     case system
     case light
     case dark
     case monokaiLight
     case monokaiDark
+    case monokaiPro
     case darkPro
     case githubLight
     case solarizedLight
@@ -28,6 +29,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         case .dark: return "Dark"
         case .monokaiLight: return "Monokai Light"
         case .monokaiDark: return "Monokai Dark"
+        case .monokaiPro: return "Monokai Pro"
         case .darkPro: return "Dark Pro"
         case .githubLight: return "GitHub Light"
         case .solarizedLight: return "Solarized Light"
@@ -44,6 +46,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         case .dark: return "moon"
         case .monokaiLight: return "sunrise"
         case .monokaiDark: return "moon.stars"
+        case .monokaiPro: return "paintpalette"
         case .darkPro: return "moon.fill"
         case .githubLight: return "sun.min"
         case .solarizedLight: return "sun.haze"
@@ -60,6 +63,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         case .dark: return "Dark theme"
         case .monokaiLight: return "Monokai Light — warm paper, pink accent"
         case .monokaiDark: return "Monokai Dark — classic Monokai editor background"
+        case .monokaiPro: return "Monokai Pro — dim gray background, pink accent"
         case .darkPro: return "Dark Pro — true-black contrast theme"
         case .githubLight: return "GitHub Light — clean white with blue accent"
         case .solarizedLight: return "Solarized Light — cream paper, calm blue accent"
@@ -74,7 +78,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .system: return nil
         case .light, .monokaiLight, .githubLight, .solarizedLight: return .light
-        case .dark, .monokaiDark, .darkPro, .oneDarkPro, .dracula, .tokyoNight: return .dark
+        case .dark, .monokaiDark, .monokaiPro, .darkPro, .oneDarkPro, .dracula, .tokyoNight: return .dark
         }
     }
 
@@ -85,6 +89,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
             return nil
         case .dark: return NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
         case .monokaiDark: return NSColor(srgbRed: 0.15, green: 0.16, blue: 0.13, alpha: 1)
+        case .monokaiPro: return NSColor(srgbRed: 0.176, green: 0.165, blue: 0.180, alpha: 1)
         case .darkPro: return NSColor(srgbRed: 0.04, green: 0.04, blue: 0.05, alpha: 1)
         case .oneDarkPro: return NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 1)
         case .dracula: return NSColor(srgbRed: 0.16, green: 0.16, blue: 0.21, alpha: 1)
@@ -101,6 +106,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         case .system, .light, .dark: return .accentColor
         case .monokaiLight: return Color(red: 0.97, green: 0.15, blue: 0.45)
         case .monokaiDark: return Color(red: 0.65, green: 0.89, blue: 0.18)
+        case .monokaiPro: return Color(red: 1.0, green: 0.38, blue: 0.53)
         case .darkPro: return Color(red: 1.0, green: 0.62, blue: 0.04)
         case .githubLight: return Color(red: 0.04, green: 0.41, blue: 0.85)
         case .solarizedLight: return Color(red: 0.15, green: 0.55, blue: 0.82)
@@ -116,6 +122,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         case .system, .light, .dark: return Color(nsColor: .windowBackgroundColor)
         case .monokaiLight: return Color(red: 0.98, green: 0.96, blue: 0.92)
         case .monokaiDark: return Color(red: 0.15, green: 0.16, blue: 0.13)
+        case .monokaiPro: return Color(red: 0.176, green: 0.165, blue: 0.180)
         case .darkPro: return Color.black
         case .githubLight: return .white
         case .solarizedLight: return Color(red: 0.99, green: 0.96, blue: 0.89)
@@ -132,6 +139,7 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
             return Color(nsColor: .controlBackgroundColor)
         case .monokaiLight: return Color(red: 0.94, green: 0.92, blue: 0.84)
         case .monokaiDark: return Color(red: 0.12, green: 0.12, blue: 0.11)
+        case .monokaiPro: return Color(red: 0.133, green: 0.122, blue: 0.133)
         case .darkPro: return Color(red: 0.04, green: 0.04, blue: 0.05)
         case .githubLight: return Color(red: 0.96, green: 0.97, blue: 0.98)
         case .solarizedLight: return Color(red: 0.93, green: 0.91, blue: 0.84)
