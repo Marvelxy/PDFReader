@@ -102,6 +102,99 @@ func makeSamplePDF(pages: Int) throws -> URL {
     return url
 }
 
+/// A page with one line of text under a yellow highlight, for comparing a
+/// light and a dark render of the same page.
+@MainActor
+func makeHighlightedPDF() throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PDFReaderVerify-highlight-\(UUID().uuidString).pdf")
+    var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+    guard let ctx = withUnsafePointer(to: &mediaBox, { CGContext(url as CFURL, mediaBox: $0, nil) })
+    else { throw CocoaError(.fileWriteUnknown) }
+    ctx.beginPDFPage(nil as CFDictionary?)
+    let gfx = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = gfx
+    NSAttributedString(
+        string: "Highlighted line for the colour flip check.",
+        attributes: [
+            .font: NSFont.systemFont(ofSize: 20),
+            .foregroundColor: NSColor.black,
+        ]
+    ).draw(at: NSPoint(x: 60, y: 600))
+    NSGraphicsContext.restoreGraphicsState()
+    ctx.endPDFPage()
+    ctx.closePDF()
+
+    guard let doc = PDFDocument(url: url), let page = doc.page(at: 0) else { return url }
+    let highlight = PDFAnnotation(
+        bounds: NSRect(x: 55, y: 596, width: 500, height: 30),
+        forType: .highlight,
+        withProperties: nil
+    )
+    highlight.color = NSColor(srgbRed: 1, green: 1, blue: 0, alpha: 1)
+    page.addAnnotation(highlight)
+    doc.write(to: url)
+    return url
+}
+
+/// Draws one page onto white paper, the way the viewer renders it.
+@MainActor
+func renderPageImage(_ page: PDFPage, size: NSSize) -> NSImage {
+    let image = NSImage(size: size)
+    image.lockFocus()
+    NSColor.white.setFill()
+    NSRect(origin: .zero, size: size).fill()
+    if let cg = NSGraphicsContext.current?.cgContext {
+        page.draw(with: .mediaBox, to: cg)
+    }
+    image.unlockFocus()
+    return image
+}
+
+struct PixelBuffer {
+    var bytes: [UInt8] = []
+    var width = 0
+    var height = 0
+    var bytesPerRow = 0
+}
+
+/// Reads an image as 1 point = 1 pixel RGBA bytes.
+@MainActor
+func pixelBuffer(_ image: NSImage) -> PixelBuffer {
+    let width = Int(image.size.width.rounded())
+    let height = Int(image.size.height.rounded())
+    guard width > 0, height > 0,
+          let rep = NSBitmapImageRep(
+              bitmapDataPlanes: nil,
+              pixelsWide: width,
+              pixelsHigh: height,
+              bitsPerSample: 8,
+              samplesPerPixel: 4,
+              hasAlpha: true,
+              isPlanar: false,
+              colorSpaceName: .deviceRGB,
+              bytesPerRow: width * 4,
+              bitsPerPixel: 32
+          ),
+          let context = NSGraphicsContext(bitmapImageRep: rep)
+    else { return PixelBuffer() }
+    rep.size = image.size
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    image.draw(in: NSRect(origin: .zero, size: image.size))
+    context.flushGraphics()
+    NSGraphicsContext.restoreGraphicsState()
+    guard let data = rep.bitmapData else { return PixelBuffer() }
+    let count = rep.bytesPerRow * height
+    return PixelBuffer(
+        bytes: Array(UnsafeBufferPointer(start: data, count: count)),
+        width: width,
+        height: height,
+        bytesPerRow: rep.bytesPerRow
+    )
+}
+
 @MainActor
 func run() async -> Int {
     var failures = 0
@@ -197,43 +290,140 @@ func run() async -> Int {
         "reading layouts map to distinct PDFKit display modes",
         failures: &failures
     )
-    // VS Code inspired themes: light ones keep white pages, dark ones
-    // invert pages (and with them the sidebar thumbnails).
+    // VS Code inspired themes: light ones keep white pages, dark ones use a
+    // dark paper color (and with it the sidebar thumbnails).
     do {
         let light = AppTheme.allCases.filter { $0.preferredColorScheme == .light }
         let dark = AppTheme.allCases.filter { $0.preferredColorScheme == .dark }
-        check(!light.isEmpty && light.allSatisfy { !$0.invertsPages }, "light themes keep pages white", failures: &failures)
-        check(!dark.isEmpty && dark.allSatisfy { $0.invertsPages }, "dark themes invert pages and thumbnails", failures: &failures)
+        check(!light.isEmpty && light.allSatisfy { $0.darkPaper == nil }, "light themes keep pages white", failures: &failures)
+        check(!dark.isEmpty && dark.allSatisfy { $0.darkPaper != nil }, "dark themes use dark pages and thumbnails", failures: &failures)
         check(Set(AppTheme.allCases.map { $0.displayName }).count == AppTheme.allCases.count, "theme names are unique", failures: &failures)
     }
     // Dark-theme thumbnails: paper goes dark, annotation colors stay.
     do {
-        let source = NSImage(size: NSSize(width: 2, height: 1))
+        // 20x10 points, white paper left, yellow highlight right. Sample
+        // the interior so no neighbour color bleeds into the pixel.
+        let source = NSImage(size: NSSize(width: 20, height: 10))
         source.lockFocus()
         NSColor.white.setFill()
-        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        NSRect(x: 0, y: 0, width: 10, height: 10).fill()
         NSColor(srgbRed: 1.0, green: 1.0, blue: 0.0, alpha: 1.0).setFill()
-        NSRect(x: 1, y: 0, width: 1, height: 1).fill()
+        NSRect(x: 10, y: 0, width: 10, height: 10).fill()
         source.unlockFocus()
 
-        let dark = PageDarkening.darkPage(source)
-        let paper = pixelColor(dark, x: 0, y: 0)
-        let highlight = pixelColor(dark, x: 1, y: 0)
+        let paperColor = AppTheme.tokyoNight.darkPaper ?? NSColor.black
+        let dark = PageDarkening.darkPage(source, paper: paperColor)
+        let paper = pixelColor(dark, x: 3, y: 5)
+        let highlight = pixelColor(dark, x: 16, y: 5)
+        // Fill the same read path with the theme color, so any color space
+        // shift cancels out.
+        let swatch = NSImage(size: NSSize(width: 1, height: 1))
+        swatch.lockFocus()
+        paperColor.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        swatch.unlockFocus()
+        let expected = pixelColor(swatch, x: 0, y: 0) ?? NSColor.black
         check(
-            (paper?.redComponent ?? 1) < 0.1
-                && (paper?.greenComponent ?? 1) < 0.1
-                && (paper?.blueComponent ?? 1) < 0.1,
-            "dark thumbnail turns paper dark",
+            abs((paper?.redComponent ?? 1) - expected.redComponent) < 0.03
+                && abs((paper?.greenComponent ?? 1) - expected.greenComponent) < 0.03
+                && abs((paper?.blueComponent ?? 1) - expected.blueComponent) < 0.03,
+            "dark thumbnail uses the theme paper color",
             failures: &failures
         )
+        // A bright yellow highlight is dimmed to a dark amber, so the light
+        // text drawn on top of it stays readable.
+        let amber = NSImage(size: NSSize(width: 1, height: 1))
+        amber.lockFocus()
+        NSColor(srgbRed: 0.30, green: 0.30, blue: 0.0, alpha: 1.0).setFill()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        amber.unlockFocus()
+        let amberPixel = pixelColor(amber, x: 0, y: 0) ?? NSColor.black
         check(
-            (highlight?.redComponent ?? 0) > 0.9
-                && (highlight?.greenComponent ?? 0) > 0.9
-                && (highlight?.blueComponent ?? 1) < 0.1,
-            "dark thumbnail keeps highlight colors",
+            abs((highlight?.redComponent ?? 0) - amberPixel.redComponent) < 0.03
+                && abs((highlight?.greenComponent ?? 0) - amberPixel.greenComponent) < 0.03
+                && abs((highlight?.blueComponent ?? 1) - amberPixel.blueComponent) < 0.03,
+            "dark thumbnail dims highlights to keep text readable",
             failures: &failures
         )
     }
+    // Light and dark renders of the same highlighted page. The viewer
+    // darkens each rendered page with PageDarkening, so comparing the two
+    // images catches a colour flip (yellow -> blue) without a screen.
+    do {
+        let url = try makeHighlightedPDF()
+        defer { try? FileManager.default.removeItem(at: url) }
+        if let doc = PDFDocument(url: url),
+           let page = doc.page(at: 0),
+           let paper = AppTheme.tokyoNight.darkPaper {
+            let size = NSSize(width: 612, height: 792)
+            let lightImage = renderPageImage(page, size: size)
+            let darkImage = PageDarkening.darkPage(lightImage, paper: paper)
+            let light = pixelBuffer(lightImage)
+            let dark = pixelBuffer(darkImage)
+            var yellow = 0
+            var flipped = 0
+            var yellowKept = 0
+            var paperPixels = 0
+            var paperDark = 0
+            var inkPixels = 0
+            var inkLight = 0
+            if light.width > 0, light.width == dark.width, light.height == dark.height {
+                for y in 0 ..< light.height {
+                    for x in 0 ..< light.width {
+                        let i = y * light.bytesPerRow + x * 4
+                        let lr = Int(light.bytes[i])
+                        let lg = Int(light.bytes[i + 1])
+                        let lb = Int(light.bytes[i + 2])
+                        let dr = Int(dark.bytes[i])
+                        let dg = Int(dark.bytes[i + 1])
+                        let db = Int(dark.bytes[i + 2])
+                        if lr > 200, lg > 200, lb < 120 {
+                            yellow += 1
+                            if db > dr, db > dg { flipped += 1 }
+                            if dr > 40, dg > 40, dg > db + 30, dr > db + 30 { yellowKept += 1 }
+                        } else if lr > 250, lg > 250, lb > 250 {
+                            paperPixels += 1
+                            if dr + dg + db < 250 { paperDark += 1 }
+                        } else if lr < 40, lg < 40, lb < 40 {
+                            inkPixels += 1
+                            if dr > 180, dg > 180, db > 180 { inkLight += 1 }
+                        }
+                    }
+                }
+                check(yellow > 2000, "highlight page renders a yellow band", failures: &failures)
+                check(
+                    flipped == 0,
+                    "dark render flips no highlight pixel to blue",
+                    failures: &failures
+                )
+                check(
+                    yellow > 0 && yellowKept * 10 >= yellow * 9,
+                    "dark render keeps the highlight yellow",
+                    failures: &failures
+                )
+                check(
+                    paperPixels > 10000 && paperDark * 10 >= paperPixels * 9,
+                    "dark render turns the paper dark",
+                    failures: &failures
+                )
+                check(
+                    inkPixels > 200 && inkLight * 10 >= inkPixels * 9,
+                    "dark render keeps the text light",
+                    failures: &failures
+                )
+            } else {
+                print("FAIL: light and dark renders have different sizes")
+                failures += 1
+            }
+        } else {
+            print("FAIL: highlighted page did not render")
+            failures += 1
+        }
+    } catch {
+        print("FAIL: highlighted page setup threw \(error)")
+        failures += 1
+    }
+
     // Reading progress: first page is 0%, last page is 100%.
     do {
         let progress = PDFReaderState()

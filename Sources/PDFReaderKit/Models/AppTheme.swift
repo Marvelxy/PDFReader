@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// App-wide appearance themes.
@@ -77,13 +78,23 @@ public enum AppTheme: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    /// Whether PDF pages should be color-inverted (white paper -> dark).
-    public var invertsPages: Bool {
+    /// Paper color for PDF pages in dark themes. Nil keeps pages white.
+    public var darkPaper: NSColor? {
         switch self {
-        case .dark, .monokaiDark, .darkPro, .oneDarkPro, .dracula, .tokyoNight: return true
-        case .system, .light, .monokaiLight, .githubLight, .solarizedLight: return false
+        case .system, .light, .monokaiLight, .githubLight, .solarizedLight:
+            return nil
+        case .dark: return NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
+        case .monokaiDark: return NSColor(srgbRed: 0.15, green: 0.16, blue: 0.13, alpha: 1)
+        case .darkPro: return NSColor(srgbRed: 0.04, green: 0.04, blue: 0.05, alpha: 1)
+        case .oneDarkPro: return NSColor(srgbRed: 0.16, green: 0.17, blue: 0.20, alpha: 1)
+        case .dracula: return NSColor(srgbRed: 0.16, green: 0.16, blue: 0.21, alpha: 1)
+        case .tokyoNight: return NSColor(srgbRed: 0.10, green: 0.11, blue: 0.15, alpha: 1)
         }
     }
+
+    /// Whether PDF pages should render dark. This is the same as having a
+    /// paper color, so the theme table is only written once.
+    public var invertsPages: Bool { darkPaper != nil }
 
     public var accent: Color {
         switch self {

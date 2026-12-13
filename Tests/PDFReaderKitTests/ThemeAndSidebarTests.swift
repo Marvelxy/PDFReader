@@ -22,24 +22,24 @@ final class ThemeAndSidebarTests: XCTestCase {
 
     @MainActor
     func testAppThemeDarkPagesAndSchemes() {
-        XCTAssertFalse(AppTheme.light.invertsPages)
-        XCTAssertTrue(AppTheme.dark.invertsPages)
-        XCTAssertFalse(AppTheme.monokaiLight.invertsPages)
-        XCTAssertTrue(AppTheme.monokaiDark.invertsPages)
-        XCTAssertTrue(AppTheme.darkPro.invertsPages)
+        XCTAssertNil(AppTheme.light.darkPaper)
+        XCTAssertNotNil(AppTheme.dark.darkPaper)
+        XCTAssertNil(AppTheme.monokaiLight.darkPaper)
+        XCTAssertNotNil(AppTheme.monokaiDark.darkPaper)
+        XCTAssertNotNil(AppTheme.darkPro.darkPaper)
         XCTAssertEqual(AppTheme.light.preferredColorScheme, .light)
         XCTAssertEqual(AppTheme.dark.preferredColorScheme, .dark)
         XCTAssertNil(AppTheme.system.preferredColorScheme)
 
         // VS Code inspired themes: light ones keep white pages, dark ones
-        // invert pages (and with them the sidebar thumbnails).
+        // use a dark paper color (and with it the sidebar thumbnails).
         for theme in [AppTheme.githubLight, .solarizedLight] {
             XCTAssertEqual(theme.preferredColorScheme, .light)
-            XCTAssertFalse(theme.invertsPages)
+            XCTAssertNil(theme.darkPaper)
         }
         for theme in [AppTheme.oneDarkPro, .dracula, .tokyoNight] {
             XCTAssertEqual(theme.preferredColorScheme, .dark)
-            XCTAssertTrue(theme.invertsPages)
+            XCTAssertNotNil(theme.darkPaper)
         }
     }
 
@@ -97,26 +97,45 @@ final class ThemeAndSidebarTests: XCTestCase {
 
     @MainActor
     func testDarkThumbnailKeepsAnnotationColors() {
-        // Left half white paper, right half a yellow highlight.
-        let source = NSImage(size: NSSize(width: 2, height: 1))
+        // Left half white paper, right half a yellow highlight. Sampled at
+        // the interior, since edge pixels blend with their neighbour.
+        let source = NSImage(size: NSSize(width: 20, height: 10))
         source.lockFocus()
         NSColor.white.setFill()
-        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        NSRect(x: 0, y: 0, width: 10, height: 10).fill()
         NSColor(srgbRed: 1.0, green: 1.0, blue: 0.0, alpha: 1.0).setFill()
-        NSRect(x: 1, y: 0, width: 1, height: 1).fill()
+        NSRect(x: 10, y: 0, width: 10, height: 10).fill()
         source.unlockFocus()
 
-        let dark = PageDarkening.darkPage(source)
-        let paper = Self.pixel(dark, x: 0, y: 0)
-        let highlight = Self.pixel(dark, x: 1, y: 0)
+        let paperColor = AppTheme.tokyoNight.darkPaper ?? .black
+        let dark = PageDarkening.darkPage(source, paper: paperColor)
+        let paper = Self.pixel(dark, x: 3, y: 5)
+        let highlight = Self.pixel(dark, x: 16, y: 5)
+        // Same read path for the theme color, so any color space shift
+        // cancels out.
+        let swatch = NSImage(size: NSSize(width: 1, height: 1))
+        swatch.lockFocus()
+        paperColor.setFill()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        swatch.unlockFocus()
+        let expected = Self.pixel(swatch, x: 0, y: 0)
 
-        XCTAssertLessThan(paper?.redComponent ?? 1, 0.1)
-        XCTAssertLessThan(paper?.greenComponent ?? 1, 0.1)
-        XCTAssertLessThan(paper?.blueComponent ?? 1, 0.1)
+        // Paper takes the theme color, not pure black.
+        XCTAssertEqual(paper?.redComponent ?? 0, expected?.redComponent ?? 0, accuracy: 0.03)
+        XCTAssertEqual(paper?.greenComponent ?? 0, expected?.greenComponent ?? 0, accuracy: 0.03)
+        XCTAssertEqual(paper?.blueComponent ?? 0, expected?.blueComponent ?? 0, accuracy: 0.03)
 
-        XCTAssertGreaterThan(highlight?.redComponent ?? 0, 0.9)
-        XCTAssertGreaterThan(highlight?.greenComponent ?? 0, 0.9)
-        XCTAssertLessThan(highlight?.blueComponent ?? 1, 0.1)
+        // The yellow highlight keeps its hue but is dimmed to a dark amber,
+        // so the light text on it stays readable.
+        let amber = NSImage(size: NSSize(width: 1, height: 1))
+        amber.lockFocus()
+        NSColor(srgbRed: 0.30, green: 0.30, blue: 0.0, alpha: 1.0).setFill()
+        NSRect(x: 0, y: 0, width: 1, height: 1).fill()
+        amber.unlockFocus()
+        let amberPixel = Self.pixel(amber, x: 0, y: 0)
+        XCTAssertEqual(highlight?.redComponent ?? 0, amberPixel?.redComponent ?? 0, accuracy: 0.03)
+        XCTAssertEqual(highlight?.greenComponent ?? 0, amberPixel?.greenComponent ?? 0, accuracy: 0.03)
+        XCTAssertEqual(highlight?.blueComponent ?? 1, amberPixel?.blueComponent ?? 0, accuracy: 0.03)
     }
 
     /// Reads one pixel of `image` after drawing it at 1 point = 1 pixel.

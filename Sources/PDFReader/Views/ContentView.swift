@@ -47,7 +47,7 @@ public struct ContentView: View {
                 } else {
                     GeometryReader { geo in
                         PDFKitView(state: state)
-                            .background(state.usesDarkPages ? Color.black : state.appTheme.windowBackground)
+                            .background(state.appTheme.windowBackground)
                             .popover(
                                 item: Binding(
                                     get: { state.annotationColorTarget },
