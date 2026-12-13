@@ -23,8 +23,8 @@ public struct PDFKitView: NSViewRepresentable {
         pdfView.wantsLayer = true
         pdfView.displaysPageBreaks = true
         pdfView.displayBox = .mediaBox
-        // Keep the background light: the darkening filter turns it dark in
-        // dark themes.
+        // Keep the background light: the darkening filter turns it into the
+        // theme paper color in dark themes.
         pdfView.backgroundColor = state.usesDarkPages ? .white : .windowBackgroundColor
         pdfView.document = state.document
         // A recreated view (e.g. after visiting the Library) starts at page
@@ -57,7 +57,7 @@ public struct PDFKitView: NSViewRepresentable {
             object: pdfView
         )
         context.coordinator.installClickHandling(for: pdfView)
-        context.coordinator.updateDarkening(in: pdfView, enabled: state.usesDarkPages)
+        context.coordinator.updateDarkening(in: pdfView, paper: state.appTheme.darkPaper)
         return pdfView
     }
 
@@ -71,8 +71,8 @@ public struct PDFKitView: NSViewRepresentable {
             pdfView.document = state.document
         }
         state.applyLayoutToView(pdfView)
-        // Dark themes: darken paper only, so annotation colors stay.
-        context.coordinator.updateDarkening(in: pdfView, enabled: state.usesDarkPages)
+        // Dark themes: paper takes the theme color, annotation colors stay.
+        context.coordinator.updateDarkening(in: pdfView, paper: state.appTheme.darkPaper)
 
         // Navigate only when state explicitly requests it (open, tab
         // switch, restore, toolbar page nav). Never derive navigation from
@@ -198,17 +198,24 @@ public struct PDFKitView: NSViewRepresentable {
         }
 
         /// Attaches the paper-darkening filter to the live view in dark
-        /// themes, so pages turn dark while highlight colors stay.
-        func updateDarkening(in view: PDFView, enabled: Bool) {
-            if enabled {
-                if darkeningFilter == nil {
-                    darkeningFilter = PageDarkening.filter()
+        /// themes, so pages take the theme paper color while highlight
+        /// colors stay. A nil `paper` (light themes) clears the filter.
+        func updateDarkening(in view: PDFView, paper: NSColor?) {
+            guard let paper else {
+                darkeningFilter = nil
+                darkeningPaper = nil
+                if !view.contentFilters.isEmpty {
+                    view.contentFilters = []
                 }
-                if view.contentFilters.isEmpty, let filter = darkeningFilter {
-                    view.contentFilters = [filter]
-                }
-            } else if !view.contentFilters.isEmpty {
-                view.contentFilters = []
+                return
+            }
+            if darkeningPaper != paper {
+                darkeningFilter = PageDarkening.filter(paper: paper)
+                darkeningPaper = paper
+            }
+            guard let filter = darkeningFilter else { return }
+            if view.contentFilters.first !== filter {
+                view.contentFilters = [filter]
             }
         }
 
@@ -248,6 +255,7 @@ public struct PDFKitView: NSViewRepresentable {
         private var clickMonitor: Any?
         private var clickOverlay: AnnotationClickOverlay?
         private var darkeningFilter: CIFilter?
+        private var darkeningPaper: NSColor?
     }
 }
 
@@ -429,7 +437,7 @@ private struct ThumbnailCell: View {
             fileURL: state.fileURL,
             size: imageSize,
             revision: state.thumbnailRevision,
-            invert: state.usesDarkPages
+            paper: state.appTheme.darkPaper
         )
     }
 }
@@ -446,17 +454,25 @@ private enum ThumbnailImageCache {
         fileURL: URL?,
         size: NSSize,
         revision: Int,
-        invert: Bool
+        paper: NSColor?
     ) -> NSImage? {
-        let key = "\(fileURL?.path ?? "untitled")#\(pageIndex)#\(Int(size.width))x\(Int(size.height))#\(revision)#\(invert)" as NSString
+        let paperKey = paper.map(paperCacheKey) ?? "light"
+        let key = "\(fileURL?.path ?? "untitled")#\(pageIndex)#\(Int(size.width))x\(Int(size.height))#\(revision)#\(paperKey)" as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
         guard let page = document.page(at: pageIndex) else { return nil }
         let rendered = page.thumbnail(of: size, for: .mediaBox)
-        // Dark themes: darken the paper but keep annotation colors.
-        let image = invert ? PageDarkening.darkPage(rendered) : rendered
+        // Dark themes: paper takes the theme color, annotation colors stay.
+        let image = paper.map { PageDarkening.darkPage(rendered, paper: $0) } ?? rendered
         cache.setObject(image, forKey: key)
         return image
+    }
+
+    /// Distinguishes themes by paper color, so switching themes does not
+    /// reuse another theme's thumbnails.
+    private static func paperCacheKey(_ paper: NSColor) -> String {
+        let rgb = paper.usingColorSpace(.sRGB) ?? paper
+        return "\(Int(rgb.redComponent * 255))-\(Int(rgb.greenComponent * 255))-\(Int(rgb.blueComponent * 255))"
     }
 }
